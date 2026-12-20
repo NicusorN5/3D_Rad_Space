@@ -115,12 +115,10 @@ int __stdcall WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance
 		std::filesystem::remove("Logs.log");
 		std::filesystem::remove("Warnings.log");
 	}
-
+	
 	bool enableConsole = Settings::EnableConsole.Value;
-
 #ifdef _DEBUG
 	std::atexit(ReportLiveObjects); // Lists leaked DX11 objects
-	enableConsole = true;
 #endif
 	if (enableConsole)
 	{
