@@ -1,4 +1,5 @@
 #include "PropertyGrid.hpp"
+#include "FieldControl.hpp"
 #include "ColorBox.hpp"
 #include "EventControl.hpp"
 #include "FontControl.hpp"
@@ -20,6 +21,7 @@
 #include <Engine3DRadSpace/Reflection/IReflectedFunction.hpp>
 #include <Engine3DRadSpace/Reflection/Attribute.hpp>
 #include <Commctrl.h>
+#include <array>
 
 using namespace Engine3DRadSpace;
 using namespace Engine3DRadSpace::Audio;
@@ -174,8 +176,6 @@ PropertyGrid::PropertyGrid(
 			case FieldRepresentationType::Boolean:
 			{
 				int checkBoxLen = GetSystemMetrics(SM_CXMENUCHECK);
-
-				//create a CheckBox
 				HWND checkBox = CreateWindowExA(
 					0,
 					"Button",
@@ -190,13 +190,16 @@ PropertyGrid::PropertyGrid(
 					hInstance,
 					nullptr
 				);
-				windows.push_back(checkBox);
-
 				bool value = ReadFieldAtOffset.operator()<bool>();
-				//send the checkbox state:
 				SendMessageA(checkBox, BM_SETCHECK, value ? BST_CHECKED : BST_UNCHECKED, 0);
 
-				//update coordinates
+				auto control = std::make_unique<FieldControl<bool>>(window, hInstance, [checkBox]()
+					{
+						return SendMessageA(checkBox, BM_GETCHECK, 0, 0) == BST_CHECKED;
+					});
+				control->AddWindow(checkBox);
+				windows.emplace_back(std::move(control));
+
 				setMax(inc_y, 30);
 				px += fieldNameSize.cx + checkBoxLen + 5;
 				break;
@@ -204,31 +207,36 @@ PropertyGrid::PropertyGrid(
 			case FieldRepresentationType::Integer:
 			{
 				int sx;
-
-				createLabel(fieldName, sx);
+				HWND label = createLabel(fieldName, sx);
 				px += sx + 5;
 
-				//Get signed numeric value.
 				int64_t value = 0;
 				switch (field->TypeSize() / field->Representation().Count())
 				{
-					case sizeof(int8_t) :
-						value = ReadFieldAtOffset.operator()<int8_t>();
-						break;
-					case sizeof(int16_t) :
-						value = ReadFieldAtOffset.operator()<int16_t>();
-						break;
-					case sizeof(int32_t) :
-						value = ReadFieldAtOffset.operator()<int32_t>();
-						break;
-					case sizeof(int64_t) :
-						value = ReadFieldAtOffset.operator()<int64_t>();
-						break;
-					default:
-						throw std::logic_error("Unknown signed type");
+					case sizeof(int8_t): value = ReadFieldAtOffset.operator()<int8_t>(); break;
+					case sizeof(int16_t): value = ReadFieldAtOffset.operator()<int16_t>(); break;
+					case sizeof(int32_t): value = ReadFieldAtOffset.operator()<int32_t>(); break;
+					case sizeof(int64_t): value = ReadFieldAtOffset.operator()<int64_t>(); break;
+					default: throw std::logic_error("Unknown signed type");
 				}
-				std::string nstr = std::to_string(value);
-				windows.push_back(createNumericTextbox(nstr.c_str())); //create numeric textbox
+
+				std::string initialValue = std::to_string(value);
+				auto editor = createNumericTextbox(initialValue.c_str());
+				HWND edit = *static_cast<NumericTextbox*>(editor.get());
+				size_t valueSize = field->TypeSize() / field->Representation().Count();
+				auto control = std::make_unique<FieldControl<int64_t>>(window, hInstance, [edit, valueSize]()
+					{
+						int length = GetWindowTextLengthA(edit);
+						std::string text(static_cast<size_t>(length) + 1, '\0');
+						GetWindowTextA(edit, text.data(), length + 1);
+						if (valueSize == sizeof(int8_t) || valueSize == sizeof(int16_t)) return static_cast<int64_t>(std::stoi(text));
+						if (valueSize == sizeof(int32_t)) return static_cast<int64_t>(std::stol(text));
+						return std::stoll(text);
+					});
+				control->AddWindow(label);
+				control->AddWindow(edit);
+				control->AddControl(std::move(editor));
+				windows.emplace_back(std::move(control));
 
 				px += 80;
 				setMax(inc_y, textboxHeight + 5);
@@ -237,30 +245,35 @@ PropertyGrid::PropertyGrid(
 			case FieldRepresentationType::Unsigned:
 			{
 				int sx;
-				createLabel(fieldName, sx);
+				HWND label = createLabel(fieldName, sx);
 				px += sx + 5;
 
-				//Get unsigned value.
 				uint64_t value = 0;
 				switch (field->TypeSize() / field->Representation().Count())
 				{
-					case sizeof(uint8_t) :
-						value = ReadFieldAtOffset.operator()<uint8_t>();
-						break;
-					case sizeof(uint16_t) :
-						value = ReadFieldAtOffset.operator()<uint16_t>();
-						break;
-					case sizeof(uint32_t) :
-						value = ReadFieldAtOffset.operator()<uint32_t>();
-						break;
-					case sizeof(uint64_t) :
-						value = ReadFieldAtOffset.operator()<uint64_t>();
-						break;
-					default:
-						throw std::logic_error("Unknown unsigned type");
+					case sizeof(uint8_t): value = ReadFieldAtOffset.operator()<uint8_t>(); break;
+					case sizeof(uint16_t): value = ReadFieldAtOffset.operator()<uint16_t>(); break;
+					case sizeof(uint32_t): value = ReadFieldAtOffset.operator()<uint32_t>(); break;
+					case sizeof(uint64_t): value = ReadFieldAtOffset.operator()<uint64_t>(); break;
+					default: throw std::logic_error("Unknown unsigned type");
 				}
-				std::string nstr = std::to_string(value);
-				windows.push_back(createNumericTextbox(nstr.c_str()));
+
+				std::string initialValue = std::to_string(value);
+				auto editor = createNumericTextbox(initialValue.c_str());
+				HWND edit = *static_cast<NumericTextbox*>(editor.get());
+				size_t valueSize = field->TypeSize() / field->Representation().Count();
+				auto control = std::make_unique<FieldControl<uint64_t>>(window, hInstance, [edit, valueSize]()
+					{
+						int length = GetWindowTextLengthA(edit);
+						std::string text(static_cast<size_t>(length) + 1, '\0');
+						GetWindowTextA(edit, text.data(), length + 1);
+						if (valueSize <= sizeof(uint32_t)) return static_cast<uint64_t>(std::stoul(text));
+						return std::stoull(text);
+					});
+				control->AddWindow(label);
+				control->AddWindow(edit);
+				control->AddControl(std::move(editor));
+				windows.emplace_back(std::move(control));
 
 				px += 80;
 				setMax(inc_y, textboxHeight + 5);
@@ -269,23 +282,33 @@ PropertyGrid::PropertyGrid(
 			case FieldRepresentationType::Float:
 			{
 				int sx;
-				createLabel(fieldName, sx);
+				HWND label = createLabel(fieldName, sx);
 				px += sx + 5;
 
 				double value = 0;
 				switch (field->TypeSize() / field->Representation().Count())
 				{
-					case sizeof(float) :
-						value = ReadFieldAtOffset.operator()<float>();
-						break;
-					case sizeof(double) :
-						value = ReadFieldAtOffset.operator()<double>();
-						break;
-					default:
-						throw std::logic_error("unknown floating point type");
+					case sizeof(float): value = ReadFieldAtOffset.operator()<float>(); break;
+					case sizeof(double): value = ReadFieldAtOffset.operator()<double>(); break;
+					default: throw std::logic_error("unknown floating point type");
 				}
-				std::string nstr = std::to_string(value);
-				windows.push_back(createNumericTextbox(nstr.c_str()));
+
+				std::string initialValue = std::to_string(value);
+				auto editor = createNumericTextbox(initialValue.c_str());
+				HWND edit = *static_cast<NumericTextbox*>(editor.get());
+				size_t valueSize = field->TypeSize() / field->Representation().Count();
+				auto control = std::make_unique<FieldControl<double>>(window, hInstance, [edit, valueSize]()
+					{
+						int length = GetWindowTextLengthA(edit);
+						std::string text(static_cast<size_t>(length) + 1, '\0');
+						GetWindowTextA(edit, text.data(), length + 1);
+						if (valueSize == sizeof(float)) return static_cast<double>(std::stof(text));
+						return std::stod(text);
+					});
+				control->AddWindow(label);
+				control->AddWindow(edit);
+				control->AddControl(std::move(editor));
+				windows.emplace_back(std::move(control));
 
 				px += 80;
 				setMax(inc_y, textboxHeight + 5);
@@ -293,32 +316,47 @@ PropertyGrid::PropertyGrid(
 			}
 			case FieldRepresentationType::Quaternion:
 			{
-				//read value
-				auto q = ReadFieldAtOffset.operator()<Quaternion>();
-				auto eulerAngles = q.ToYawPitchRoll();
+				auto value = ReadFieldAtOffset.operator()<Quaternion>();
+				auto eulerAngles = value.ToYawPitchRoll();
+				std::array<std::string, 3> initialValues = {
+					std::to_string(Math::ToDegrees(eulerAngles.X)),
+					std::to_string(Math::ToDegrees(eulerAngles.Y)),
+					std::to_string(Math::ToDegrees(eulerAngles.Z))
+				};
 
-				auto pitch = std::to_string(Math::ToDegrees(eulerAngles.X));
-				auto yaw = std::to_string(Math::ToDegrees(eulerAngles.Y));
-				auto roll = std::to_string(Math::ToDegrees(eulerAngles.Z));
+				std::array<HWND, 3> labels{};
+				std::array<HWND, 3> edits{};
+				std::array<std::unique_ptr<IControl>, 3> editors{};
+				const std::array<const char*, 3> componentNames = { "X", "Y", "Z" };
+				for (size_t component = 0; component < edits.size(); ++component)
+				{
+					int sx;
+					labels[component] = createLabel(componentNames[component], sx);
+					px += sx + 5;
+					editors[component] = createNumericTextbox(initialValues[component].c_str());
+					edits[component] = *static_cast<NumericTextbox*>(editors[component].get());
+					px += 80;
+				}
 
-				int sx;
-				//Euler angles X field
-				createLabel("X", sx);
-				px += sx + 5;
-				windows.push_back(createNumericTextbox(pitch.c_str()));
-				px += 80;
-
-				//Euler angles Y field
-				createLabel("Y", sx);
-				px += sx + 5;
-				windows.push_back(createNumericTextbox(yaw.c_str()));
-				px += 80;
-
-				//Euler angles Z field
-				createLabel("Z", sx);
-				px += sx + 5;
-				windows.push_back(createNumericTextbox(roll.c_str()));
-				px += 80;
+				auto control = std::make_unique<FieldControl<Quaternion>>(window, hInstance, [edits]()
+					{
+						std::array<float, 3> angles{};
+						char text[256] = {};
+						for (size_t component = 0; component < edits.size(); ++component)
+						{
+							GetWindowTextA(edits[component], text, static_cast<int>(sizeof(text)));
+							angles[component] = Math::ToRadians(std::stof(text));
+							text[0] = '\0';
+						}
+						return Quaternion::FromYawPitchRoll(angles[0], angles[1], angles[2]);
+					});
+				for (size_t component = 0; component < edits.size(); ++component)
+				{
+					control->AddWindow(labels[component]);
+					control->AddWindow(edits[component]);
+					control->AddControl(std::move(editors[component]));
+				}
+				windows.emplace_back(std::move(control));
 
 				setMax(inc_y, textboxHeight + 5);
 				break;
@@ -326,11 +364,22 @@ PropertyGrid::PropertyGrid(
 			case FieldRepresentationType::String:
 			{
 				int sx;
-				createLabel(fieldName, sx);
+				HWND label = createLabel(fieldName, sx);
 				px += sx + 5;
 
 				const std::string& value = ReadFieldAtOffset.operator()<std::string>();
-				windows.push_back(createTextbox(value.c_str()));
+				HWND edit = createTextbox(value.c_str());
+				auto control = std::make_unique<FieldControl<std::string>>(window, hInstance, [edit]()
+					{
+						int length = GetWindowTextLengthA(edit);
+						std::string text(static_cast<size_t>(length) + 1, '\0');
+						GetWindowTextA(edit, text.data(), length + 1);
+						text.resize(static_cast<size_t>(length));
+						return text;
+					});
+				control->AddWindow(label);
+				control->AddWindow(edit);
+				windows.emplace_back(std::move(control));
 
 				px += sx + 5;
 				setMax(inc_y, textboxHeight + 5);
@@ -339,41 +388,55 @@ PropertyGrid::PropertyGrid(
 			case FieldRepresentationType::Image:
 			{
 				auto value = ReadFieldAtOffset.operator()<AssetID<Assets::TextureAsset>>();
+				auto editor = std::make_unique<TextureControl>(window, hInstance, _content, value, fieldName.data(), x, y);
+				TextureControl* editorPtr = editor.get();
+				auto control = std::make_unique<FieldControl<AssetID<TextureAsset>>>(window, hInstance, [editorPtr]()
+					{
+						return editorPtr->AssetReference;
+					});
+				control->AddControl(std::move(editor));
+				windows.emplace_back(std::move(control));
 
-				TextureControl* ctrl = new TextureControl(window, hInstance, _content, value, fieldName.data(), x, y);
-				windows.push_back(std::unique_ptr<IControl>(ctrl));
-
-				setMax(inc_y, ctrl->AccY() + 5 + textboxHeight);
-				px = ctrl->AccX() > 205 ? ctrl->AccX() : 205;
+				setMax(inc_y, editorPtr->AccY() + 5 + textboxHeight);
+				px = editorPtr->AccX() > 205 ? editorPtr->AccX() : 205;
 				break;
 			}
 			case FieldRepresentationType::Model:
 			{
 				auto value = ReadFieldAtOffset.operator()<AssetID<ModelAsset>>();
+				auto editor = std::make_unique<ModelControl>(window, hInstance, _content, value, fieldName.data(), x, y);
+				ModelControl* editorPtr = editor.get();
+				auto control = std::make_unique<FieldControl<AssetID<ModelAsset>>>(window, hInstance, [editorPtr]()
+					{
+						return editorPtr->AssetReference;
+					});
+				control->AddControl(std::move(editor));
+				windows.emplace_back(std::move(control));
 
-				ModelControl* ctrl = new ModelControl(window, hInstance, _content, value, fieldName.data(), x, y);
-				windows.push_back(std::unique_ptr<IControl>(ctrl));
-
-				setMax(inc_y, ctrl->AccY() + 5 + textboxHeight);
-				px = ctrl->AccX() > 205 ? ctrl->AccX() : 205;
+				setMax(inc_y, editorPtr->AccY() + 5 + textboxHeight);
+				px = editorPtr->AccX() > 205 ? editorPtr->AccX() : 205;
 				break;
 			}
 			case FieldRepresentationType::Font:
 			{
 				auto value = ReadFieldAtOffset.operator()<AssetID<FontAsset>>();
+				auto editor = std::make_unique<FontControl>(window, hInstance, _content, value, fieldName.data(), x, y);
+				FontControl* editorPtr = editor.get();
+				auto control = std::make_unique<FieldControl<AssetID<FontAsset>>>(window, hInstance, [editorPtr]()
+					{
+						return editorPtr->AssetReference;
+					});
+				control->AddControl(std::move(editor));
+				windows.emplace_back(std::move(control));
 
-				FontControl* ctrl = new FontControl(window, hInstance, _content, value, fieldName.data(), x, y);
-				windows.push_back(std::unique_ptr<IControl>(ctrl));
-
-				setMax(inc_y, ctrl->AccY() + 5 + textboxHeight);
-				px = ctrl->AccX() > 205 ? ctrl->AccX() : 205;
-
+				setMax(inc_y, editorPtr->AccY() + 5 + textboxHeight);
+				px = editorPtr->AccX() > 205 ? editorPtr->AccX() : 205;
 				break;
 			}
 			case FieldRepresentationType::Key:
 			{
 				int sx;
-				createLabel(fieldName, sx);
+				HWND label = createLabel(fieldName, sx);
 				px += sx + 5;
 
 				HWND hotkey = CreateWindowExA(
@@ -392,11 +455,24 @@ PropertyGrid::PropertyGrid(
 				);
 				px += 80;
 
-				windows.push_back(hotkey);
-
 				auto key = static_cast<const Input::Key*>(valuePtr);
 				SendMessageA(hotkey, HKM_SETRULES, HKCOMB_NONE, 0);
 				SendMessageA(hotkey, HKM_SETHOTKEY, MAKEWORD(static_cast<BYTE>(*key), 0), 0);
+				auto control = std::make_unique<FieldControl<Input::Key>>(window, hInstance, [hotkey]()
+					{
+						int value = static_cast<int>(SendMessageA(hotkey, HKM_GETHOTKEY, 0, 0));
+						Input::Key key = static_cast<Input::Key>(LOBYTE(LOWORD(value)));
+						if (key == Input::Key::None)
+						{
+							int modifier = HIBYTE(LOWORD(value));
+							if (modifier == HOTKEYF_ALT) key = Input::Key::Alt;
+							if (modifier == HOTKEYF_SHIFT) key = Input::Key::Shift;
+						}
+						return key;
+					});
+				control->AddWindow(label);
+				control->AddWindow(hotkey);
+				windows.emplace_back(std::move(control));
 
 				setMax(inc_y, textboxHeight + 5);
 				break;
@@ -420,78 +496,121 @@ PropertyGrid::PropertyGrid(
 					0,
 					"Button",
 					fieldName.c_str(),
-					BS_GROUPBOX | WS_CHILD | WS_VISIBLE, 
+					BS_GROUPBOX | WS_CHILD | WS_VISIBLE,
 					px,
 					y,
 					0,
-					y + 5, 
+					y + 5,
 					window,
-					nullptr, 
-					hInstance, 
+					nullptr,
+					hInstance,
 					nullptr
 				);
 				y += textboxHeight;
 				px += 5;
 
-				createLabel("Alpha", sx);
+				HWND alphaLabel = createLabel("Alpha", sx);
 				px += sx;
 
 				std::string alphaStr = std::to_string(color.A);
-				windows.push_back(createTextbox(alphaStr.c_str()));
+				HWND alphaEdit = createTextbox(alphaStr.c_str());
 				px += 80;
 
-				windows.emplace_back(std::make_unique<ColorBox>(window, hInstance, px, y, 25, 25, color));
+				auto colorEditor = std::make_unique<ColorBox>(window, hInstance, px, y, 25, 25, color);
+				ColorBox* colorEditorPtr = colorEditor.get();
 				px += 30;
 				setMax(inc_y, textboxHeight + 15);
 
-				SetWindowPos(colorGroup, nullptr, 0, 0, px - x, 30 + textboxHeight, SWP_NOMOVE);
+				auto control = std::make_unique<FieldControl<Color>>(window, hInstance, [alphaEdit, colorEditorPtr]()
+					{
+						int length = GetWindowTextLengthA(alphaEdit);
+						std::string text(static_cast<size_t>(length) + 1, '\0');
+						GetWindowTextA(alphaEdit, text.data(), length + 1);
+						uint8_t alpha = static_cast<uint8_t>(std::stof(text));
+						Color value = colorEditorPtr->GetColor();
+						value.A = std::clamp(static_cast<float>(alpha), 0.0f, 1.0f);
+						return value;
+					});
+				control->AddWindow(colorGroup);
+				control->AddWindow(alphaLabel);
+				control->AddWindow(alphaEdit);
+				control->AddWindow(colorEditor->GetWindowHandle());
+				control->AddControl(std::move(colorEditor));
+				windows.emplace_back(std::move(control));
 
+				SetWindowPos(colorGroup, nullptr, 0, 0, px - x, 30 + textboxHeight, SWP_NOMOVE);
 				break;
 			}
 			case FieldRepresentationType::Skybox:
 			{
 				auto value = ReadFieldAtOffset.operator()<AssetID<SkyboxAsset>>();
+				auto editor = std::make_unique<SkyboxControl>(window, hInstance, _content, value, fieldName.data(), x, y);
+				SkyboxControl* editorPtr = editor.get();
+				auto control = std::make_unique<FieldControl<AssetID<SkyboxAsset>>>(window, hInstance, [editorPtr]()
+					{
+						return editorPtr->AssetReference;
+					});
+				control->AddControl(std::move(editor));
+				windows.emplace_back(std::move(control));
 
-				SkyboxControl* ctrl = new SkyboxControl(window, hInstance, _content, value, fieldName.data(), x, y);
-				windows.emplace_back(std::unique_ptr<SkyboxControl>(ctrl));
-
-				setMax(inc_y, ctrl->AccY() + 5 + textboxHeight);
-				px = ctrl->AccX() > 205 ? ctrl->AccX() : 205;
+				setMax(inc_y, editorPtr->AccY() + 5 + textboxHeight);
+				px = editorPtr->AccX() > 205 ? editorPtr->AccX() : 205;
 				break;
 			}
 			case FieldRepresentationType::Sound:
 			{
 				auto value = ReadFieldAtOffset.operator()<AssetID<Sound>>();
+				auto editor = std::make_unique<SoundControl>(window, hInstance, _content, value, fieldName.data(), x, y);
+				SoundControl* editorPtr = editor.get();
+				auto control = std::make_unique<FieldControl<AssetID<Sound>>>(window, hInstance, [editorPtr]()
+					{
+						return editorPtr->AssetReference;
+					});
+				control->AddControl(std::move(editor));
+				windows.emplace_back(std::move(control));
 
-				SoundControl* ctrl = new SoundControl(window, hInstance, _content, value, fieldName.data(), x, y);
-				windows.emplace_back(std::unique_ptr<SoundControl>(ctrl));
-
-				setMax(inc_y, ctrl->AccY() + 5 + textboxHeight);
-				px = ctrl->AccX() > 205 ? ctrl->AccX() : 205;
+				setMax(inc_y, editorPtr->AccY() + 5 + textboxHeight);
+				px = editorPtr->AccX() > 205 ? editorPtr->AccX() : 205;
 				break;
 			}
 			case FieldRepresentationType::Event:
 			{
 				const Event& value = ReadFieldAtOffset.operator()<Event>();
+				auto editor = std::make_unique<EventControl>(window, hInstance, x, y, const_cast<Event*>(&value), objList);
+				EventControl* editorPtr = editor.get();
+				auto control = std::make_unique<FieldControl<Event>>(window, hInstance, [editorPtr]()
+					{
+						return Event(std::move(editorPtr->GetEvent()));
+					});
+				control->AddControl(std::move(editor));
+				windows.emplace_back(std::move(control));
 
-				EventControl* ctrl = new EventControl(window, hInstance, x, y, const_cast<Event*>(&value), objList);
-				windows.emplace_back(std::unique_ptr<EventControl>(ctrl));
-
-				setMax(inc_y, ctrl->AccY() + 5 + textboxHeight);
-				px = ctrl->AccX() > 205 ? ctrl->AccX() : 205;
+				setMax(inc_y, editorPtr->AccY() + 5 + textboxHeight);
+				px = editorPtr->AccX() > 205 ? editorPtr->AccX() : 205;
 				break;
 			}
 			case FieldRepresentationType::ObjectID:
 			{
 				int sx;
-				createLabel(fieldName, sx);
+				HWND label = createLabel(fieldName, sx);
 				px += sx + 5;
 
 				auto value = ReadFieldAtOffset.operator()<size_t>();
-
-				ObjectIDControl* ctrl = new ObjectIDControl(window, hInstance, px, y, 75, textboxHeight, std::to_string(value).c_str(), objList);
-				windows.emplace_back(std::unique_ptr<ObjectIDControl>(ctrl));
-				px += 80 + ctrl->AccX() - px;
+				auto editor = std::make_unique<ObjectIDControl>(window, hInstance, px, y, 75, textboxHeight, std::to_string(value).c_str(), objList);
+				ObjectIDControl* editorPtr = editor.get();
+				HWND edit = static_cast<HWND>(*editorPtr);
+				auto control = std::make_unique<FieldControl<size_t>>(window, hInstance, [edit]()
+					{
+						int length = GetWindowTextLengthA(edit);
+						std::string text(static_cast<size_t>(length) + 1, '\0');
+						GetWindowTextA(edit, text.data(), length + 1);
+						return static_cast<size_t>(std::stoull(text));
+					});
+				control->AddWindow(label);
+				control->AddWindow(edit);
+				control->AddControl(std::move(editor));
+				windows.emplace_back(std::move(control));
+				px += 80 + editorPtr->AccX() - px;
 
 				setMax(inc_y, textboxHeight + 5);
 				break;
@@ -543,10 +662,20 @@ IObject* PropertyGrid::GetEditedObject()
 		int structSize = static_cast<int>(field->TypeSize());
 		auto newStruct = std::make_unique<uint8_t[]>(structSize);
 		int j = 0;
-		char text[256] = { 0 };
 
 		if (_object == nullptr)
 			_object = static_cast<IObject*>(_refl->CreateBlankObject());
+
+		auto readControlValue = [&]<typename T>() -> T
+		{
+			if (i >= windows.size())
+				throw std::logic_error("PropertyGrid has no control for a reflected field.");
+
+			auto fieldControl = dynamic_cast<FieldControl<T>*>(windows[i++].get());
+			if (fieldControl == nullptr)
+				throw std::logic_error("PropertyGrid field control type does not match its reflected field.");
+			return fieldControl->GetValue();
+		};
 
 		for (auto& repr : field->Representation())
 		{
@@ -554,204 +683,146 @@ IObject* PropertyGrid::GetEditedObject()
 			{
 			case FieldRepresentationType::Boolean:
 			{
-				HWND checkbox = std::get<HWND>(windows[i++]);
-				auto state = SendMessageA(checkbox, BM_GETCHECK, 0, 0);
-				bool checked = (state == BST_CHECKED);
-
+				bool checked = readControlValue.operator()<bool>();
 				memcpy_s(newStruct.get() + j, sizeof(bool), &checked, sizeof(bool));
 				j += sizeof(bool);
 				break;
 			}
 			case FieldRepresentationType::Integer:
 			{
-				auto numericTextbox = static_cast<NumericTextbox*>(std::get<std::unique_ptr<IControl>>(windows[i++]).get());
-				GetWindowTextA(*numericTextbox, text, 255);
-
+				int64_t value = readControlValue.operator()<int64_t>();
 				switch (structSize / field->Representation().Count())
 				{
-					case sizeof(int8_t) :
+					case sizeof(int8_t):
 					{
-						int8_t value = (int8_t)std::stoi(text);
-						memcpy_s(newStruct.get() + j, sizeof(int8_t), &value, sizeof(int8_t));
-						j += sizeof(int8_t);
+						int8_t typedValue = static_cast<int8_t>(value);
+						memcpy_s(newStruct.get() + j, sizeof(typedValue), &typedValue, sizeof(typedValue));
+						j += sizeof(typedValue);
 						break;
 					}
-					case sizeof(int16_t) :
+					case sizeof(int16_t):
 					{
-						int16_t value = (int16_t)std::stoi(text);
-						memcpy_s(newStruct.get() + j, sizeof(int16_t), &value, sizeof(int16_t));
-						j += sizeof(int16_t);
+						int16_t typedValue = static_cast<int16_t>(value);
+						memcpy_s(newStruct.get() + j, sizeof(typedValue), &typedValue, sizeof(typedValue));
+						j += sizeof(typedValue);
 						break;
 					}
-					case sizeof(int32_t) :
+					case sizeof(int32_t):
 					{
-						int32_t value = std::stol(text);
-						memcpy_s(newStruct.get() + j, sizeof(int32_t), &value, sizeof(int32_t));
-						j += sizeof(int32_t);
+						int32_t typedValue = static_cast<int32_t>(value);
+						memcpy_s(newStruct.get() + j, sizeof(typedValue), &typedValue, sizeof(typedValue));
+						j += sizeof(typedValue);
 						break;
 					}
-					case sizeof(int64_t) :
+					case sizeof(int64_t):
 					{
-						int64_t value = std::stoll(text);
-						memcpy_s(newStruct.get() + j, sizeof(int64_t), &value, sizeof(int64_t));
-						j += sizeof(int64_t);
+						memcpy_s(newStruct.get() + j, sizeof(value), &value, sizeof(value));
+						j += sizeof(value);
 						break;
 					}
-					default:
-						throw std::logic_error("Unknown signed type");
+					default: throw std::logic_error("Unknown signed type");
 				}
 				break;
 			}
 			case FieldRepresentationType::Unsigned:
 			{
-				auto numericTextbox = static_cast<NumericTextbox*>(std::get<std::unique_ptr<IControl>>(windows[i++]).get());
-				GetWindowTextA(*numericTextbox, text, 255);
-
+				uint64_t value = readControlValue.operator()<uint64_t>();
 				switch (structSize / field->Representation().Count())
 				{
-					case sizeof(uint8_t) :
+					case sizeof(uint8_t):
 					{
-						uint8_t value = (uint8_t)std::stoul(text);
-						memcpy_s(newStruct.get() + j, sizeof(uint8_t), &value, sizeof(uint8_t));
-						j += sizeof(uint8_t);
+						uint8_t typedValue = static_cast<uint8_t>(value);
+						memcpy_s(newStruct.get() + j, sizeof(typedValue), &typedValue, sizeof(typedValue));
+						j += sizeof(typedValue);
 						break;
 					}
-					case sizeof(uint16_t) :
+					case sizeof(uint16_t):
 					{
-						uint16_t value = (uint16_t)std::stoul(text);
-						memcpy_s(newStruct.get() + j, sizeof(uint16_t), &value, sizeof(uint16_t));
-						j += sizeof(uint16_t);
+						uint16_t typedValue = static_cast<uint16_t>(value);
+						memcpy_s(newStruct.get() + j, sizeof(typedValue), &typedValue, sizeof(typedValue));
+						j += sizeof(typedValue);
 						break;
 					}
-					case sizeof(uint32_t) :
+					case sizeof(uint32_t):
 					{
-						uint32_t value = std::stoul(text);
-						memcpy_s(newStruct.get() + j, sizeof(uint32_t), &value, sizeof(uint32_t));
-						j += sizeof(uint32_t);
+						uint32_t typedValue = static_cast<uint32_t>(value);
+						memcpy_s(newStruct.get() + j, sizeof(typedValue), &typedValue, sizeof(typedValue));
+						j += sizeof(typedValue);
 						break;
 					}
-					case sizeof(uint64_t) :
+					case sizeof(uint64_t):
 					{
-						uint64_t value = std::stoull(text);
-						memcpy_s(newStruct.get() + j, sizeof(uint64_t), &value, sizeof(uint64_t));
-						j += sizeof(uint64_t);
+						memcpy_s(newStruct.get() + j, sizeof(value), &value, sizeof(value));
+						j += sizeof(value);
 						break;
 					}
-					default:
-						throw std::logic_error("Unknown unsigned type");
+					default: throw std::logic_error("Unknown unsigned type");
 				}
 				break;
 			}
 			case FieldRepresentationType::Float:
 			{
-				auto numericTextbox = static_cast<NumericTextbox*>(std::get<std::unique_ptr<IControl>>(windows[i++]).get());
-				GetWindowTextA(*numericTextbox, text, 255);
-
+				double value = readControlValue.operator()<double>();
 				switch (structSize / field->Representation().Count())
 				{
-					case sizeof(float) :
+					case sizeof(float):
 					{
-						float value = std::stof(text);
-						memcpy_s(newStruct.get() + j, sizeof(float), &value, sizeof(float));
-						j += sizeof(float);
+						float typedValue = static_cast<float>(value);
+						memcpy_s(newStruct.get() + j, sizeof(typedValue), &typedValue, sizeof(typedValue));
+						j += sizeof(typedValue);
 						break;
 					}
-					case sizeof(double) :
+					case sizeof(double):
 					{
-						double value = std::stod(text);
-						memcpy_s(newStruct.get() + j, sizeof(double), &value, sizeof(double));
-						j += sizeof(double);
+						memcpy_s(newStruct.get() + j, sizeof(value), &value, sizeof(value));
+						j += sizeof(value);
 						break;
 					}
-					default:
-						throw std::logic_error("Unknown floating point type");
+					default: throw std::logic_error("Unknown floating point type");
 				}
 				break;
 			}
 			case FieldRepresentationType::Quaternion:
 			{
-				GetWindowTextA(
-					*static_cast<NumericTextbox*>(std::get<std::unique_ptr<IControl>>(windows[i++]).get()),
-					text,
-					255
-				);
-				float x = Math::ToRadians(std::stof(text));
-
-				GetWindowTextA(
-					*static_cast<NumericTextbox*>(std::get<std::unique_ptr<IControl>>(windows[i++]).get()),
-					text,
-					255
-				);
-				float y = Math::ToRadians(std::stof(text));
-
-				GetWindowTextA(
-					*static_cast<NumericTextbox*>(std::get<std::unique_ptr<IControl>>(windows[i++]).get()),
-					text,
-					255
-				);
-				float z = Math::ToRadians(std::stof(text));
-
-				Math::Quaternion q = Math::Quaternion::FromYawPitchRoll(x, y, z); // y = yaw, x = pitch, z = roll (?)
-
-				memcpy_s(newStruct.get() + j, sizeof(Math::Quaternion), &q, sizeof(Math::Quaternion));
-				j += sizeof(Math::Quaternion);
+				Quaternion value = readControlValue.operator()<Quaternion>();
+				memcpy_s(newStruct.get() + j, sizeof(value), &value, sizeof(value));
+				j += sizeof(value);
 				break;
 			}
 			case FieldRepresentationType::String:
 			{
-				HWND textbox = std::get<HWND>(windows[i++]);
-				int len = GetWindowTextLengthA(textbox);
-
-				char* string = new char[len + 1](0);
-				GetWindowTextA(textbox, string, len + 1);
-
+				std::string value = readControlValue.operator()<std::string>();
 				std::string* dest = reinterpret_cast<std::string*>(newStruct.get() + j);
-
-				new (dest) std::string(string);
+				new (dest) std::string(std::move(value));
 				j += sizeof(std::string);
-
-				delete[] string;
-
 				break;
 			}
 			case FieldRepresentationType::Image:
 			{
-				auto textureControl = static_cast<TextureControl*>(std::get<std::unique_ptr<IControl>>(windows[i++]).get());
-
-				memcpy_s(newStruct.get() + j, sizeof(AssetID<TextureAsset>), &textureControl->AssetReference, sizeof(AssetID<TextureAsset>));
-				j += sizeof(AssetID<TextureAsset>);
+				auto value = readControlValue.operator()<AssetID<TextureAsset>>();
+				memcpy_s(newStruct.get() + j, sizeof(value), &value, sizeof(value));
+				j += sizeof(value);
 				break;
 			}
 			case FieldRepresentationType::Model:
 			{
-				auto modelControl = static_cast<ModelControl*>(std::get<std::unique_ptr<IControl>>(windows[i++]).get());
-
-				memcpy_s(newStruct.get() + j, sizeof(AssetID<ModelAsset>), &modelControl->AssetReference, sizeof(AssetID<ModelAsset>));
-				j += sizeof(AssetID<ModelAsset>);
+				auto value = readControlValue.operator()<AssetID<ModelAsset>>();
+				memcpy_s(newStruct.get() + j, sizeof(value), &value, sizeof(value));
+				j += sizeof(value);
 				break;
 			}
 			case FieldRepresentationType::Font:
 			{
-				auto fontControl = static_cast<FontControl*>(std::get<std::unique_ptr<IControl>>(windows[i++]).get());
-
-				memcpy_s(newStruct.get() + j, sizeof(AssetID<FontAsset>), &fontControl->AssetReference, sizeof(AssetID<FontAsset>));
-				j += sizeof(AssetID<FontAsset>);
+				auto value = readControlValue.operator()<AssetID<FontAsset>>();
+				memcpy_s(newStruct.get() + j, sizeof(value), &value, sizeof(value));
+				j += sizeof(value);
 				break;
 			}
 			case FieldRepresentationType::Key:
 			{
-				HWND hotkey = std::get<HWND>(windows[i++]);
-				int r = (int)SendMessageA(hotkey, HKM_GETHOTKEY, 0, 0);
-				Input::Key k = static_cast<Input::Key>(LOBYTE(LOWORD(r)));
-				if (k == Input::Key::None)
-				{
-					int alt_k = HIBYTE(LOWORD(r));
-					if (alt_k == HOTKEYF_ALT) k = Input::Key::Alt;
-					if (alt_k == HOTKEYF_SHIFT) k = Input::Key::Shift;
-				}
-
-				memcpy_s(newStruct.get() + j, sizeof(Input::Key), &k, sizeof(Input::Key));
-				j += sizeof(Input::Key);
+				Input::Key value = readControlValue.operator()<Input::Key>();
+				memcpy_s(newStruct.get() + j, sizeof(value), &value, sizeof(value));
+				j += sizeof(value);
 				break;
 			}
 			case FieldRepresentationType::Enum:
@@ -760,50 +831,37 @@ IObject* PropertyGrid::GetEditedObject()
 			}
 			case FieldRepresentationType::Color:
 			{
-				GetWindowTextA(std::get<HWND>(windows[i++]), text, 255);
-				uint8_t alpha = (uint8_t)std::stof(text);
-
-				ColorBox* cb = static_cast<ColorBox*>(std::get<std::unique_ptr<IControl>>(windows[i++]).get());
-				Color color = cb->GetColor();
-				color.A = alpha;
-				color.A = std::clamp(color.A, 0.0f, 1.0f);
-
-				memcpy_s(newStruct.get() + j, sizeof(Color), &color, sizeof(Color));
-				j += sizeof(Color);
+				Color value = readControlValue.operator()<Color>();
+				memcpy_s(newStruct.get() + j, sizeof(value), &value, sizeof(value));
+				j += sizeof(value);
 				break;
 			}
 			case FieldRepresentationType::Skybox:
 			{
-				auto skyboxCtrl = static_cast<SkyboxControl*>(std::get<std::unique_ptr<IControl>>(windows[i++]).get());
-
-				memcpy_s(newStruct.get() + j, sizeof(AssetID<SkyboxAsset>), &skyboxCtrl->AssetReference, sizeof(AssetID<TextureAsset>));
-				j += sizeof(AssetID<SkyboxAsset>);
+				auto value = readControlValue.operator()<AssetID<SkyboxAsset>>();
+				memcpy_s(newStruct.get() + j, sizeof(value), &value, sizeof(value));
+				j += sizeof(value);
 				break;
 			}
 			case FieldRepresentationType::Sound:
 			{
-				auto soundCtrl = static_cast<SoundControl*>(std::get<std::unique_ptr<IControl>>(windows[i++]).get());
-
-				memcpy_s(newStruct.get() + j, sizeof(AssetID<Sound>), &soundCtrl->AssetReference, sizeof(AssetID<Sound>));
-				j += sizeof(AssetID<Sound>);
+				auto value = readControlValue.operator()<AssetID<Sound>>();
+				memcpy_s(newStruct.get() + j, sizeof(value), &value, sizeof(value));
+				j += sizeof(value);
 				break;
 			}
 			case FieldRepresentationType::Event:
 			{
-				auto eventCtrl = static_cast<EventControl*>(std::get<std::unique_ptr<IControl>>(windows[i++]).get());
-				auto& event = eventCtrl->GetEvent();
-
-				new (newStruct.get() + j) Event(std::move(event));
+				Event value = readControlValue.operator()<Event>();
+				new (newStruct.get() + j) Event(std::move(value));
 				j += sizeof(Event);
 				break;
 			}
 			case FieldRepresentationType::ObjectID:
 			{
-				auto numericTextbox = static_cast<NumericTextbox*>(std::get<std::unique_ptr<IControl>>(windows[i++]).get());
-				GetWindowTextA(*numericTextbox, text, 255);
-				size_t value = std::stoull(text);
-				memcpy_s(newStruct.get() + j, sizeof(size_t), &value, sizeof(size_t));
-				j += sizeof(size_t);
+				size_t value = readControlValue.operator()<size_t>();
+				memcpy_s(newStruct.get() + j, sizeof(value), &value, sizeof(value));
+				j += sizeof(value);
 				break;
 			}
 			case FieldRepresentationType::Custom:
@@ -823,11 +881,6 @@ IObject* PropertyGrid::GetEditedObject()
 
 void PropertyGrid::HandleClick(HWND clickedWindow)
 {
-	for (auto& vCtrl : windows)
-	{
-		if(auto ctrl = std::get_if<std::unique_ptr<IControl>>(&vCtrl); ctrl != nullptr)
-		{
-			(*ctrl)->HandleClick(clickedWindow);
-		}
-	}
+	for (auto& control : windows)
+		control->HandleClick(clickedWindow);
 }

@@ -9,7 +9,7 @@ class PropertyGrid : public IControl
 	Engine3DRadSpace::Content::ContentManager* _content;
 	Engine3DRadSpace::Objects::IObject* _object;
 	Engine3DRadSpace::Reflection::ReflectedObject* _refl;
-	std::vector<std::variant<HWND, std::unique_ptr<IControl>>> windows;
+	std::vector<std::unique_ptr<IControl>> windows;
 
 	Engine3DRadSpace::Math::Point _size;
 public:
