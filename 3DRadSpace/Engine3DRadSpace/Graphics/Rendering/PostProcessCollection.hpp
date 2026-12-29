@@ -1,6 +1,7 @@
 #pragma once
 #include "PostProcessEffect.hpp"
 #include "../IRenderTarget.hpp"
+#include "../ITexture2D.hpp"
 #include "../../Core/IService.hpp"
 #include "../../Logging/Exception.hpp"
 

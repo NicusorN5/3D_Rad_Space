@@ -1,6 +1,8 @@
 #pragma once
 #include "Gizmo.hpp"
 #include "../Impl/Skinmesh.hpp"
+#include "../../Graphics/IRasterizerState.hpp"
+#include "../../Graphics/IDepthStencilState.hpp"
 
 namespace Engine3DRadSpace::Objects::Gizmos
 {

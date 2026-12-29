@@ -1,6 +1,7 @@
 #pragma once
 #include "../Graphics/IGraphicsDevice.hpp"
 #include "../Native/Window.hpp"
+#include "Game.hpp"
 
 namespace Engine3DRadSpace
 {
